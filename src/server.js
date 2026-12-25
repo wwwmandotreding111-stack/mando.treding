@@ -7,17 +7,22 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import * as BaileysModule from "@whiskeysockets/baileys";
+const baileysDefault = BaileysModule.default;
+const baileysNestedDefault = baileysDefault && typeof baileysDefault === "object" ? baileysDefault.default : undefined;
 const baileysExports = {
   ...BaileysModule,
-  ...(BaileysModule.default && typeof BaileysModule.default === "object" ? BaileysModule.default : {})
+  ...(baileysDefault && typeof baileysDefault === "object" ? baileysDefault : {}),
+  ...(baileysNestedDefault && typeof baileysNestedDefault === "object" ? baileysNestedDefault : {})
 };
-const makeWASocket =
-  typeof BaileysModule.default === "function" ? BaileysModule.default :
-  typeof baileysExports.default === "function" ? baileysExports.default :
-  baileysExports.makeWASocket;
+const makeWASocket = [
+  baileysDefault,
+  baileysNestedDefault,
+  BaileysModule.makeWASocket,
+  baileysExports.makeWASocket
+].find(value => typeof value === "function");
 const { Browsers, DisconnectReason, fetchLatestBaileysVersion, useMultiFileAuthState } = baileysExports;
 if (typeof makeWASocket !== "function") {
-  throw new Error("Baileys export resolution failed: makeWASocket is not callable");
+  throw new Error("Baileys export resolution failed: no callable default or makeWASocket export; exports=" + Object.keys(baileysExports).join(","));
 }
 
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
