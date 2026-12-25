@@ -6,7 +6,19 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
-import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, useMultiFileAuthState } from "@whiskeysockets/baileys";
+import * as BaileysModule from "@whiskeysockets/baileys";
+const baileysExports = {
+  ...BaileysModule,
+  ...(BaileysModule.default && typeof BaileysModule.default === "object" ? BaileysModule.default : {})
+};
+const makeWASocket =
+  typeof BaileysModule.default === "function" ? BaileysModule.default :
+  typeof baileysExports.default === "function" ? baileysExports.default :
+  baileysExports.makeWASocket;
+const { Browsers, DisconnectReason, fetchLatestBaileysVersion, useMultiFileAuthState } = baileysExports;
+if (typeof makeWASocket !== "function") {
+  throw new Error("Baileys export resolution failed: makeWASocket is not callable");
+}
 
 const __dirname=path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR=process.env.DATA_DIR||"/data",AUTH_DIR=path.join(DATA_DIR,"auth");
