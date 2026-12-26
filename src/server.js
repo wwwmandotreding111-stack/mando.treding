@@ -60,7 +60,19 @@ const validStoreId=v=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{
 const safeEqual=(a,b)=>{const aa=Buffer.from(String(a||"")),bb=Buffer.from(String(b||""));return aa.length===bb.length&&crypto.timingSafeEqual(aa,bb)};
 const requireInternal=(req,res,next)=>{if(!INTERNAL_API_KEY||!safeEqual(req.get("x-mando-internal-key"),INTERNAL_API_KEY))return res.status(401).json({error:"unauthorized"});next();};
 function clientFor(req){if(!SUPABASE_URL||!PUBLISHABLE_KEY)throw new Error("service_not_configured");const token=String(req.get("authorization")||"").replace(/^Bearer\s+/i,"");if(!token)throw new Error("unauthorized");return {token,db:createClient(SUPABASE_URL,PUBLISHABLE_KEY,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}})};}
-async function merchant(req,storeId){if(!validStoreId(storeId))throw new Error("invalid_store_id");const {token,db}=clientFor(req);const {data:user,error:authError}=await db.auth.getUser(token);if(authError||!user?.user)throw new Error("unauthorized");const {data:store,error}=await db.from("stores").select("id,owner_id,status").eq("id",storeId).maybeSingle();if(error||!store||store.owner_id!==user.user.id)throw new Error("store_forbidden");return {db,store,user:user.user};}
+async function merchant(req,storeId){
+  if(!validStoreId(storeId))throw new Error("invalid_store_id");
+  const {token,db}=clientFor(req);
+  const {data:user,error:authError}=await db.auth.getUser(token);
+  if(authError||!user?.user)throw new Error("unauthorized");
+  const {data:store,error}=await db.from("stores").select("id,owner_id,status").eq("id",storeId).maybeSingle();
+  if(error||!store)throw new Error("store_forbidden");
+  if(store.owner_id!==user.user.id){
+    const {data:admin,error:adminError}=await db.from("platform_admins").select("user_id").eq("user_id",user.user.id).maybeSingle();
+    if(adminError||!admin)throw new Error("store_forbidden");
+  }
+  return {db,store,user:user.user};
+}
 async function saveQrState(db,storeId,fields){const {data:old}=await db.from("store_whatsapp_qr_settings").select("auto_reply_enabled").eq("store_id",storeId).maybeSingle();const {error}=await db.from("store_whatsapp_qr_settings").upsert({store_id:storeId,auto_reply_enabled:old?.auto_reply_enabled??false,...fields,updated_at:new Date().toISOString()});if(error)throw error;}
 async function processInbound(storeId,msg){
   if(!QR_PROCESSOR_URL||!QR_PROCESSOR_KEY){logger.error({storeId,processorUrlConfigured:!!QR_PROCESSOR_URL,processorKeyConfigured:!!QR_PROCESSOR_KEY},"QR processor configuration missing");return;}
