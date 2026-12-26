@@ -41,9 +41,18 @@ function clientFor(req){if(!SUPABASE_URL||!PUBLISHABLE_KEY)throw new Error("serv
 async function merchant(req,storeId){if(!validStoreId(storeId))throw new Error("invalid_store_id");const {token,db}=clientFor(req);const {data:user,error:authError}=await db.auth.getUser(token);if(authError||!user?.user)throw new Error("unauthorized");const {data:store,error}=await db.from("stores").select("id,owner_id,status").eq("id",storeId).maybeSingle();if(error||!store||store.owner_id!==user.user.id)throw new Error("store_forbidden");return {db,store,user:user.user};}
 async function saveQrState(db,storeId,fields){const {data:old}=await db.from("store_whatsapp_qr_settings").select("auto_reply_enabled").eq("store_id",storeId).maybeSingle();const {error}=await db.from("store_whatsapp_qr_settings").upsert({store_id:storeId,auto_reply_enabled:old?.auto_reply_enabled??false,...fields,updated_at:new Date().toISOString()});if(error)throw error;}
 async function processInbound(storeId,msg){
-  if(!QR_PROCESSOR_URL||!QR_PROCESSOR_KEY)return;
-  const remote=String(msg?.key?.remoteJid||"");if(msg?.key?.fromMe||!remote.endsWith("@s.whatsapp.net")||remote==="status@broadcast")return;
-  const phone=remote.split("@")[0].replace(/\D/g,"");if(phone.length<8)return;
+  if(!QR_PROCESSOR_URL||!QR_PROCESSOR_KEY){logger.error({storeId,processorUrlConfigured:!!QR_PROCESSOR_URL,processorKeyConfigured:!!QR_PROCESSOR_KEY},"QR processor configuration missing");return;}
+  const key=msg?.key||{},remote=String(key.remoteJid||"");
+  if(key.fromMe||remote==="status@broadcast")return;
+  const isPn=remote.endsWith("@s.whatsapp.net"),isLid=remote.endsWith("@lid");
+  if(!isPn&&!isLid)return;
+  let phoneJid=isPn?remote:String(key.remoteJidAlt||key.senderPn||"");
+  if(isLid&&!phoneJid.endsWith("@s.whatsapp.net")){
+    try{phoneJid=String(await sessions.get(storeId)?.socket?.signalRepository?.lidMapping?.getPNForLID?.(remote)||"");}catch(error){logger.warn({storeId,error:String(error)},"Could not resolve WhatsApp LID to phone number");}
+  }
+  const phone=(phoneJid.endsWith("@s.whatsapp.net")?phoneJid:remote).split("@")[0].split(":")[0].replace(/\D/g,"");
+  if(phone.length<8||phone.length>15){logger.warn({storeId,addressing:isLid?"lid":"pn",messageId:String(key.id||""),phoneResolved:phoneJid.endsWith("@s.whatsapp.net")},"Inbound WhatsApp sender could not be mapped to a customer identifier");return;}
+  logger.info({storeId,addressing:isLid?"lid":"pn",phoneResolved:phoneJid.endsWith("@s.whatsapp.net"),messageId:String(key.id||"")},"Inbound WhatsApp message received");
   const m=msg.message||{},text=String(m.conversation||m.extendedTextMessage?.text||m.imageMessage?.caption||m.videoMessage?.caption||m.documentMessage?.caption||"").slice(0,4000);
   const messageId=String(msg?.key?.id||"");if(!messageId)return;
   try{
