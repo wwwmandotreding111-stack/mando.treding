@@ -57,8 +57,8 @@ async function processInbound(storeId,msg){
   const messageId=String(msg?.key?.id||"");if(!messageId)return;
   try{
     const response=await fetch(QR_PROCESSOR_URL,{method:"POST",headers:{"Content-Type":"application/json","x-mando-qr-key":QR_PROCESSOR_KEY},body:JSON.stringify({store_id:storeId,phone,message_id:messageId,text})});
-    const result=await response.json();if(!response.ok)throw new Error(result?.error||"processor_failed");
-    if(Array.isArray(result.messages)){const record=sessions.get(storeId);if(!record?.socket||record.status!=="connected")return;for(const item of result.messages){if(item.type==="image"&&item.url)await record.socket.sendMessage(remote,{image:{url:item.url},caption:String(item.caption||"")});else if(item.type==="text"&&item.text)await record.socket.sendMessage(remote,{text:String(item.text).slice(0,4000)});}}
+    const result=await response.json();logger.info({storeId,processorStatus:response.status,ignored:result?.ignored===true,reason:String(result?.reason||""),messageCount:Array.isArray(result?.messages)?result.messages.length:0,expired:result?.expired===true},"QR processor response");if(!response.ok)throw new Error(result?.error||"processor_failed");
+    if(Array.isArray(result.messages)){const record=sessions.get(storeId);if(!record?.socket||record.status!=="connected"){logger.warn({storeId,socketReady:!!record?.socket,status:record?.status||"missing"},"WhatsApp socket unavailable for outbound reply");return;}for(const item of result.messages){if(item.type==="image"&&item.url)await record.socket.sendMessage(remote,{image:{url:item.url},caption:String(item.caption||"")});else if(item.type==="text"&&item.text)await record.socket.sendMessage(remote,{text:String(item.text).slice(0,4000)});}logger.info({storeId,messageCount:result.messages.length},"WhatsApp reply sent");}
   }catch(error){logger.error({storeId,error:String(error)},"Inbound message processing failed");}
 }
 async function connectStore(storeId){
