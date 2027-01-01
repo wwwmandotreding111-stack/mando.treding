@@ -107,7 +107,7 @@ async function connectStore(storeId){
   socket.ev.on("messages.upsert",async event=>{if(event.type==="notify")for(const message of event.messages||[])await processInbound(storeId,message);});
   socket.ev.on("connection.update",async update=>{
     if(update.qr){try{record.qr=await QRCode.toDataURL(update.qr,{margin:1,width:300});}catch{record.lastError="qr_generation_failed";}record.status="qr";record.updatedAt=new Date().toISOString();}
-    if(update.connection==="open"){record.status="connected";record.qr=null;record.connectedPhone=String(socket.user?.id||"").split("@")[0].split(":")[0].replace(/\\D/g,"")||null;record.lastError=null;record.updatedAt=new Date().toISOString();}
+    if(update.connection==="open"){record.status="connected";record.qr=null;record.connectedPhone=String(socket.user?.id||"").split("@")[0].split(":")[0].replace(/\D/g,"")||null;record.lastError=null;record.updatedAt=new Date().toISOString();}
     if(update.connection==="close"){const code=update.lastDisconnect?.error?.output?.statusCode;record.status=code===DisconnectReason.loggedOut?"logged_out":"disconnected";record.connectedPhone=null;record.lastError=String(code||"connection_closed");record.qr=null;record.socket=null;record.updatedAt=new Date().toISOString();if(code!==DisconnectReason.loggedOut)setTimeout(()=>connectStore(storeId).catch(e=>logger.error({storeId,error:String(e)},"Reconnect failed")),4000);}
   });
   return record;
